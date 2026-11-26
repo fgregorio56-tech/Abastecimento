@@ -315,9 +315,23 @@ export function civilPeriodBounds(now = new Date()): CivilPeriodBounds {
   return { hojeInicio, semanaInicio, mesInicio, anoInicio };
 }
 
-/** KM rodado por período civil (hoje/semana/mês/ano), sempre com base em todo o histórico. */
-export function computeCivilPeriodTotals(allRecords: MetricRecord[], now = new Date()): CivilPeriodTotals {
-  const deltas = computeDeltas(allRecords).filter((d) => contaParaMedia(d.record.combustivel));
+/**
+ * KM rodado por período civil (hoje/semana/mês/ano). Os deltas são sempre
+ * calculados a partir do histórico completo do veículo (pra que o primeiro
+ * abastecimento de um mês selecionado ainda tenha seu KM anterior correto,
+ * igual computeMetrics faz) — mas, se `months` for informado, só entram na
+ * soma os abastecimentos que caem dentro do período selecionado no filtro
+ * da tela, pra esse painel acompanhar o período escolhido em vez de sempre
+ * olhar pro histórico inteiro.
+ */
+export function computeCivilPeriodTotals(
+  allRecords: MetricRecord[],
+  now = new Date(),
+  months: Set<string> | null = null,
+): CivilPeriodTotals {
+  const deltas = computeDeltas(allRecords)
+    .filter((d) => contaParaMedia(d.record.combustivel))
+    .filter((d) => inPeriod(d.record.data, months));
   const { hojeInicio, semanaInicio, mesInicio, anoInicio } = civilPeriodBounds(now);
 
   const totals: CivilPeriodTotals = { hoje: 0, semana: 0, mes: 0, ano: 0 };

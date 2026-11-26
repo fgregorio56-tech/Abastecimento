@@ -8,6 +8,7 @@ import {
   computeCivilPeriodTotals,
   civilPeriodBounds,
   mostRecentDate,
+  monthKey,
 } from "@/lib/metrics";
 import { computeGoals } from "@/lib/goals";
 import { parsePeriod } from "@/lib/period";
@@ -45,28 +46,49 @@ export default async function DashboardPage({
   ]);
 
   // "Agora" de referência pro painel de KM rodado por período civil: ancorado
-  // no abastecimento mais recente do sistema, não no relógio real — senão
-  // "Este mês"/"Esta semana" ficam sempre zerados assim que passa um tempo
-  // sem lançamento novo (comum quando a importação/lançamento fica alguns
-  // dias ou semanas atrás da data real).
-  const referenceDate = mostRecentDate(records) ?? new Date();
+  // no abastecimento mais recente dentro do período selecionado no filtro
+  // (ou de todo o histórico, se "Todo o período" estiver selecionado) — não
+  // no relógio real. Assim esse painel acompanha o período escolhido na
+  // tela, e "Este mês"/"Esta semana" não ficam sempre zerados só porque
+  // passou um tempo sem lançamento novo ou o filtro aponta pra um mês
+  // anterior ao atual.
+  const periodRecords = selectedMonths === null ? records : records.filter((r) => selectedMonths.has(monthKey(r.data)));
+  const referenceDate = mostRecentDate(periodRecords) ?? mostRecentDate(records) ?? new Date();
   const { semanaInicio, mesInicio } = civilPeriodBounds(referenceDate);
+  // Mesmo recorte de meses do filtro da tela, pra contar só as pendências
+  // que também caberiam dentro do período selecionado (evita incluir, por
+  // exemplo, pendências de um mês fora do filtro só porque a data é >=
+  // mesInicio sem limite superior).
+  const whereMonths =
+    selectedMonths === null
+      ? {}
+      : {
+          OR: [...selectedMonths].map((mes) => {
+            const [ano, mm] = mes.split("-").map(Number);
+            return { data: { gte: new Date(Date.UTC(ano, mm - 1, 1)), lt: new Date(Date.UTC(ano, mm, 1)) } };
+          }),
+        };
   const [pendentesMes, pendentesSemana] = await Promise.all([
     // Abastecimentos pendentes (ainda não entram no KM rodado "oficial"
     // acima) que caem dentro do mês/semana de referência — pra explicar
     // quando o total da frota parece menor do que o esperado.
     prisma.fuelRecord.count({
-      where: { hasError: true, data: { gte: mesInicio }, ...(unidade ? { vehicle: { unidade } } : {}) },
+      where: { hasError: true, data: { gte: mesInicio }, ...(unidade ? { vehicle: { unidade } } : {}), ...whereMonths },
     }),
     prisma.fuelRecord.count({
-      where: { hasError: true, data: { gte: semanaInicio }, ...(unidade ? { vehicle: { unidade } } : {}) },
+      where: {
+        hasError: true,
+        data: { gte: semanaInicio },
+        ...(unidade ? { vehicle: { unidade } } : {}),
+        ...whereMonths,
+      },
     }),
   ]);
 
   const months = availableMonths(records);
   const effectivePeriod = selectedMonths ?? new Set(months);
   const { fleet, byVehicle, byMonth } = computeMetrics(records, selectedMonths);
-  const civil = computeCivilPeriodTotals(records, referenceDate);
+  const civil = computeCivilPeriodTotals(records, referenceDate, selectedMonths);
 
   const { byVehicle: lifetimeByVehicle } = computeMetrics(records, null);
   const goals = computeGoals(

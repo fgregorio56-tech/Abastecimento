@@ -2,7 +2,13 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireModule } from "@/lib/session";
 import { getValidRecordsForMetrics, getVehicleCurrentKm } from "@/lib/data";
-import { availableMonths, computeMetrics, computeCivilPeriodTotals, civilPeriodBounds } from "@/lib/metrics";
+import {
+  availableMonths,
+  computeMetrics,
+  computeCivilPeriodTotals,
+  civilPeriodBounds,
+  mostRecentDate,
+} from "@/lib/metrics";
 import { computeGoals } from "@/lib/goals";
 import { parsePeriod } from "@/lib/period";
 import { formatKm, formatLitros, formatMedia, formatCurrency } from "@/lib/format";
@@ -26,34 +32,41 @@ export default async function DashboardPage({
   const selectedMonths = parsePeriod(params);
   const unidade = typeof params.unidade === "string" ? params.unidade : "";
 
-  const { semanaInicio, mesInicio } = civilPeriodBounds();
+  const [records, errorCount, activeVehicles, incompleteVehicleCount, kmMap] = await Promise.all([
+    getValidRecordsForMetrics(unidade || undefined),
+    prisma.fuelRecord.count({
+      where: { hasError: true, ...(unidade ? { vehicle: { unidade } } : {}) },
+    }),
+    prisma.vehicle.findMany({ where: { ativo: true, ...(unidade ? { unidade } : {}) } }),
+    prisma.vehicle.count({
+      where: { ativo: true, OR: [{ marca: null }, { modelo: null }], ...(unidade ? { unidade } : {}) },
+    }),
+    getVehicleCurrentKm(),
+  ]);
 
-  const [records, errorCount, activeVehicles, incompleteVehicleCount, kmMap, pendentesMes, pendentesSemana] =
-    await Promise.all([
-      getValidRecordsForMetrics(unidade || undefined),
-      prisma.fuelRecord.count({
-        where: { hasError: true, ...(unidade ? { vehicle: { unidade } } : {}) },
-      }),
-      prisma.vehicle.findMany({ where: { ativo: true, ...(unidade ? { unidade } : {}) } }),
-      prisma.vehicle.count({
-        where: { ativo: true, OR: [{ marca: null }, { modelo: null }], ...(unidade ? { unidade } : {}) },
-      }),
-      getVehicleCurrentKm(),
-      // Abastecimentos pendentes (ainda não entram no KM rodado "oficial" acima)
-      // que caem dentro do mês/semana atual — pra explicar quando o total da
-      // frota parece menor do que o esperado.
-      prisma.fuelRecord.count({
-        where: { hasError: true, data: { gte: mesInicio }, ...(unidade ? { vehicle: { unidade } } : {}) },
-      }),
-      prisma.fuelRecord.count({
-        where: { hasError: true, data: { gte: semanaInicio }, ...(unidade ? { vehicle: { unidade } } : {}) },
-      }),
-    ]);
+  // "Agora" de referência pro painel de KM rodado por período civil: ancorado
+  // no abastecimento mais recente do sistema, não no relógio real — senão
+  // "Este mês"/"Esta semana" ficam sempre zerados assim que passa um tempo
+  // sem lançamento novo (comum quando a importação/lançamento fica alguns
+  // dias ou semanas atrás da data real).
+  const referenceDate = mostRecentDate(records) ?? new Date();
+  const { semanaInicio, mesInicio } = civilPeriodBounds(referenceDate);
+  const [pendentesMes, pendentesSemana] = await Promise.all([
+    // Abastecimentos pendentes (ainda não entram no KM rodado "oficial"
+    // acima) que caem dentro do mês/semana de referência — pra explicar
+    // quando o total da frota parece menor do que o esperado.
+    prisma.fuelRecord.count({
+      where: { hasError: true, data: { gte: mesInicio }, ...(unidade ? { vehicle: { unidade } } : {}) },
+    }),
+    prisma.fuelRecord.count({
+      where: { hasError: true, data: { gte: semanaInicio }, ...(unidade ? { vehicle: { unidade } } : {}) },
+    }),
+  ]);
 
   const months = availableMonths(records);
   const effectivePeriod = selectedMonths ?? new Set(months);
   const { fleet, byVehicle, byMonth } = computeMetrics(records, selectedMonths);
-  const civil = computeCivilPeriodTotals(records);
+  const civil = computeCivilPeriodTotals(records, referenceDate);
 
   const { byVehicle: lifetimeByVehicle } = computeMetrics(records, null);
   const goals = computeGoals(
@@ -132,7 +145,9 @@ export default async function DashboardPage({
       <div className="rounded-xl border border-brand-100 bg-white p-4">
         <div className="mb-3 flex items-center justify-between">
           <h3 className="text-sm font-semibold text-slate-900">KM rodado da frota</h3>
-          <span className="text-xs text-slate-400">soma do km rodado de todos os veículos, por período civil</span>
+          <span className="text-xs text-slate-400">
+            soma do km rodado de todos os veículos, com base no abastecimento mais recente registrado
+          </span>
         </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <StatTile label="Hoje" value={formatKm(civil.hoje)} />

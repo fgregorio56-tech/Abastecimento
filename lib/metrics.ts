@@ -259,6 +259,18 @@ export function availableMonths(allRecords: MetricRecord[]): string[] {
   return [...set].sort();
 }
 
+/**
+ * Data do abastecimento mais recente do conjunto — serve de "hoje" de
+ * referência pro painel de KM rodado por período civil quando os dados do
+ * sistema estão atrasados em relação ao relógio real (ex.: a frota ainda
+ * não tem nenhum lançamento este mês/semana, mas teve bastante movimento no
+ * mês anterior): sem isso, "Este mês"/"Esta semana" ficam sempre zerados e
+ * parecem quebrados assim que passa alguns dias sem lançamento novo.
+ */
+export function mostRecentDate(records: { data: Date }[]): Date | null {
+  return records.reduce<Date | null>((max, r) => (max === null || r.data > max ? r.data : max), null);
+}
+
 const MIN_REGISTROS_RANKING = 2;
 
 export function ranking(byVehicle: VehicleAgg[], limit = 5) {

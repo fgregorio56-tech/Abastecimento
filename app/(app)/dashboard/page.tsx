@@ -2,7 +2,7 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireModule } from "@/lib/session";
 import { getValidRecordsForMetrics, getVehicleCurrentKm } from "@/lib/data";
-import { availableMonths, computeMetrics, computeCivilPeriodTotals } from "@/lib/metrics";
+import { availableMonths, computeMetrics, computeCivilPeriodTotals, civilPeriodBounds } from "@/lib/metrics";
 import { computeGoals } from "@/lib/goals";
 import { parsePeriod } from "@/lib/period";
 import { formatKm, formatLitros, formatMedia, formatCurrency } from "@/lib/format";
@@ -26,17 +26,29 @@ export default async function DashboardPage({
   const selectedMonths = parsePeriod(params);
   const unidade = typeof params.unidade === "string" ? params.unidade : "";
 
-  const [records, errorCount, activeVehicles, incompleteVehicleCount, kmMap] = await Promise.all([
-    getValidRecordsForMetrics(unidade || undefined),
-    prisma.fuelRecord.count({
-      where: { hasError: true, ...(unidade ? { vehicle: { unidade } } : {}) },
-    }),
-    prisma.vehicle.findMany({ where: { ativo: true, ...(unidade ? { unidade } : {}) } }),
-    prisma.vehicle.count({
-      where: { ativo: true, OR: [{ marca: null }, { modelo: null }], ...(unidade ? { unidade } : {}) },
-    }),
-    getVehicleCurrentKm(),
-  ]);
+  const { semanaInicio, mesInicio } = civilPeriodBounds();
+
+  const [records, errorCount, activeVehicles, incompleteVehicleCount, kmMap, pendentesMes, pendentesSemana] =
+    await Promise.all([
+      getValidRecordsForMetrics(unidade || undefined),
+      prisma.fuelRecord.count({
+        where: { hasError: true, ...(unidade ? { vehicle: { unidade } } : {}) },
+      }),
+      prisma.vehicle.findMany({ where: { ativo: true, ...(unidade ? { unidade } : {}) } }),
+      prisma.vehicle.count({
+        where: { ativo: true, OR: [{ marca: null }, { modelo: null }], ...(unidade ? { unidade } : {}) },
+      }),
+      getVehicleCurrentKm(),
+      // Abastecimentos pendentes (ainda não entram no KM rodado "oficial" acima)
+      // que caem dentro do mês/semana atual — pra explicar quando o total da
+      // frota parece menor do que o esperado.
+      prisma.fuelRecord.count({
+        where: { hasError: true, data: { gte: mesInicio }, ...(unidade ? { vehicle: { unidade } } : {}) },
+      }),
+      prisma.fuelRecord.count({
+        where: { hasError: true, data: { gte: semanaInicio }, ...(unidade ? { vehicle: { unidade } } : {}) },
+      }),
+    ]);
 
   const months = availableMonths(records);
   const effectivePeriod = selectedMonths ?? new Set(months);
@@ -128,6 +140,17 @@ export default async function DashboardPage({
           <StatTile label="Este mês" value={formatKm(civil.mes)} />
           <StatTile label="Este ano" value={formatKm(civil.ano)} />
         </div>
+        {pendentesMes > 0 && (
+          <p className="mt-2 text-xs text-amber-700">
+            ⚠ {pendentesMes} abastecimento(s) pendente(s) de correção
+            {pendentesSemana > 0 ? ` (${pendentesSemana} desta semana)` : ""} neste mês ainda não entram nesses
+            totais —{" "}
+            <Link href="/pendencias" className="font-medium underline">
+              corrigir agora
+            </Link>
+            .
+          </p>
+        )}
       </div>
 
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
@@ -185,7 +208,7 @@ export default async function DashboardPage({
         </div>
       </div>
 
-      {byMonth.length > 1 && (
+      {byMonth.length > 0 && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           <div className="rounded-xl border border-brand-100 bg-white p-4 lg:col-span-1">
             <h3 className="mb-2 text-sm font-semibold text-slate-900">KM rodado por mês</h3>

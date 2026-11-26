@@ -281,16 +281,32 @@ function startOfUTCDay(d: Date) {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 }
 
-/** KM rodado por período civil (hoje/semana/mês/ano), sempre com base em todo o histórico. */
-export function computeCivilPeriodTotals(allRecords: MetricRecord[], now = new Date()): CivilPeriodTotals {
-  const deltas = computeDeltas(allRecords).filter((d) => contaParaMedia(d.record.combustivel));
+export interface CivilPeriodBounds {
+  hojeInicio: Date;
+  semanaInicio: Date;
+  mesInicio: Date;
+  anoInicio: Date;
+}
 
+/**
+ * Início de cada período civil (dia/semana/mês/ano), em UTC — usado tanto
+ * pra somar o KM rodado nesses períodos (computeCivilPeriodTotals) quanto
+ * pra contar, fora daqui, quantas pendências caem dentro de cada um deles.
+ */
+export function civilPeriodBounds(now = new Date()): CivilPeriodBounds {
   const hojeInicio = startOfUTCDay(now);
   const diaSemana = now.getUTCDay();
   const semanaInicio = new Date(hojeInicio);
   semanaInicio.setUTCDate(semanaInicio.getUTCDate() - diaSemana);
   const mesInicio = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const anoInicio = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
+  return { hojeInicio, semanaInicio, mesInicio, anoInicio };
+}
+
+/** KM rodado por período civil (hoje/semana/mês/ano), sempre com base em todo o histórico. */
+export function computeCivilPeriodTotals(allRecords: MetricRecord[], now = new Date()): CivilPeriodTotals {
+  const deltas = computeDeltas(allRecords).filter((d) => contaParaMedia(d.record.combustivel));
+  const { hojeInicio, semanaInicio, mesInicio, anoInicio } = civilPeriodBounds(now);
 
   const totals: CivilPeriodTotals = { hoje: 0, semana: 0, mes: 0, ano: 0 };
   for (const d of deltas) {

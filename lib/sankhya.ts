@@ -185,7 +185,8 @@ export async function exportarDiaSankhya(dia = hojeBrasilia()) {
     });
     return { ok: true as const, dia, linhas: linhas.length };
   } catch (e) {
-    const erro = e instanceof Error ? e.message : String(e);
+    const causa = e instanceof Error && e.cause ? ` (${(e.cause as { code?: string; message?: string }).code ?? ""} ${(e.cause as { message?: string }).message ?? ""})` : "";
+    const erro = (e instanceof Error ? e.message : String(e)) + causa;
     // Registra a falha sem apagar o último arquivo bom do dia.
     await prisma.sankhyaExport
       .upsert({

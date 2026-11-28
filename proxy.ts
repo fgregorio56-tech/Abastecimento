@@ -18,6 +18,7 @@ export const config = {
     "/metas/:path*",
     "/pendencias/:path*",
     "/ticket-log/:path*",
+    "/sankhya/:path*",
     "/rotinas/:path*",
     "/sem-acesso",
   ],

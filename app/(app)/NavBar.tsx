@@ -36,6 +36,7 @@ const LINKS: Record<ModuleKey, NavLink[]> = {
     { href: "/importar", label: "Importar dados", min: "EDITOR" },
     { href: "/metas", label: "Metas" },
     { href: "/exportar", label: "Exportar" },
+    { href: "/sankhya", label: "Sankhya" },
   ],
   ROTINA: [
     { href: "/rotinas", label: "Check do dia", exact: true },

@@ -185,3 +185,18 @@ model RotinaExtra {
   @@index([data])
   @@index([responsavelId])
 }
+
+// ---------------------------------------------------------------------------
+// Exportação automática do Sankhya (painel "Acompanhamento Abastecimentos")
+// Um arquivo por dia, atualizado a cada execução (de hora em hora, 8h–17h).
+// ---------------------------------------------------------------------------
+model SankhyaExport {
+  id           String   @id @default(cuid())
+  dia          String   @unique // "AAAA-MM-DD" no horário de Brasília
+  arquivo      Bytes
+  linhas       Int      @default(0)
+  execucoes    Int      @default(0)
+  ultimoErro   String?
+  atualizadoEm DateTime @updatedAt
+  criadoEm     DateTime @default(now())
+}

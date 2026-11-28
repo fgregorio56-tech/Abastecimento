@@ -94,6 +94,11 @@ model FuelRecord {
   errors    String  @default("[]")
   corrected Boolean @default(false)
 
+  // Código do abastecimento no sistema de origem, usado pela importação automática para não duplicar:
+  // "T<código da transação>" (Ticket Log) | "S<ID_ABASTECIMENTO>" (Sankhya). Nulo em lançamentos manuais.
+  codigoExterno String?              @unique
+  divergencias  ImportDivergencia[]
+
   importBatchId String?
   importBatch   ImportBatch? @relation(fields: [importBatchId], references: [id])
 
@@ -108,6 +113,23 @@ model FuelRecord {
   @@index([vehicleId])
   @@index([data])
   @@index([hasError])
+}
+
+// Rastro da importação automática: o abastecimento já existia (importado ou corrigido antes) e chegou de novo
+// num arquivo com um valor diferente. O registro NÃO é alterado; a diferença fica aqui, uma vez por campo/valor.
+model ImportDivergencia {
+  id            String     @id @default(cuid())
+  fuelRecordId  String
+  fuelRecord    FuelRecord @relation(fields: [fuelRecordId], references: [id], onDelete: Cascade)
+  codigoExterno String
+  campo         String
+  valorBase     String     @default("")
+  valorArquivo  String     @default("")
+  arquivo       String
+  createdAt     DateTime   @default(now())
+
+  @@unique([codigoExterno, campo, valorArquivo])
+  @@index([createdAt])
 }
 
 // Tipo: "IMPORTACAO" | "CORRECAO" | "EXCLUSAO" | "VEICULO" | "META" | "USUARIO" (ver lib/roles.ts)

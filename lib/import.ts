@@ -92,7 +92,7 @@ const HEADER_SYNONYMS: Record<string, keyof ParsedRow> = {
 };
 
 /** Classifica o combustível a partir de um texto livre (ex.: descrição do produto). */
-function classifyFuel(rawValue: string): string {
+export function classifyFuel(rawValue: string): string {
   const norm = normalizeHeader(rawValue);
   if (!norm) return "OUTRO";
   if (norm.includes("arla")) return "ARLA";

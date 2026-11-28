@@ -4,6 +4,8 @@ import { canEdit } from "@/lib/permissions";
 import { BuscarAgora } from "./BuscarAgora";
 
 export const dynamic = "force-dynamic";
+export const preferredRegion = "gru1";
+export const maxDuration = 60;
 
 function fmtDia(dia: string) {
   const [a, m, d] = dia.split("-");

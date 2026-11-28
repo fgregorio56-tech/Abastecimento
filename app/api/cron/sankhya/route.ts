@@ -3,6 +3,8 @@ import { exportarDiaSankhya } from "@/lib/sankhya";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+// Roda em São Paulo: o servidor do Sankhya não responde a acessos de fora do Brasil.
+export const preferredRegion = "gru1";
 
 /**
  * Chamado de hora em hora (8h–17h, Brasília) pelo agendamento do GitHub

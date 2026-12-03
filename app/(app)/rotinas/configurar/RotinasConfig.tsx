@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type FormEvent } from "react";
 import { DIAS_SEMANA, descreverFrequencia } from "@/lib/rotinas-shared";
-import { alternarRotina, excluirRotina, salvarRotina } from "../actions";
+import { alternarRotina, excluirRotina, salvarRotina, transferirRotina } from "../actions";
 
 export interface RotinaConfig {
   id: string;
@@ -16,6 +16,8 @@ export interface RotinaConfig {
   ativo: boolean;
   responsavelId: string;
   responsavel: string;
+  /** Quem cadastrou foi o próprio usuário (o colaborador só edita essas). */
+  criadaPorMim: boolean;
 }
 
 interface Form {
@@ -51,19 +53,25 @@ const label = "text-xs font-medium text-slate-600";
 export function RotinasConfig({
   rotinas,
   pessoas,
+  meuId,
+  podeGerenciar,
   podeExcluir,
 }: {
   rotinas: RotinaConfig[];
   pessoas: { id: string; nome: string }[];
-  /** No Check de rotina, só o Administrador exclui. */
+  meuId: string;
+  /** Gestor/Administrador: editam qualquer rotina do escopo, pausam e transferem. */
+  podeGerenciar: boolean;
+  /** Gestor da equipe e Administrador excluem. */
   podeExcluir: boolean;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [form, setForm] = useState<Form>({ ...VAZIO, responsavelId: pessoas.length === 1 ? pessoas[0].id : "" });
+  const [form, setForm] = useState<Form>({ ...VAZIO, responsavelId: !podeGerenciar ? meuId : pessoas.length === 1 ? pessoas[0].id : "" });
   const [erro, setErro] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [confirmar, setConfirmar] = useState<string | null>(null);
+  const [transferir, setTransferir] = useState<{ id: string; para: string } | null>(null);
 
   function set<K extends keyof Form>(k: K, v: Form[K]) {
     setForm((f) => ({ ...f, [k]: v }));
@@ -102,7 +110,7 @@ export function RotinasConfig({
   }
 
   function limpar() {
-    setForm({ ...VAZIO, responsavelId: pessoas.length === 1 ? pessoas[0].id : "" });
+    setForm({ ...VAZIO, responsavelId: !podeGerenciar ? meuId : pessoas.length === 1 ? pessoas[0].id : "" });
   }
 
   function salvar(e: FormEvent) {
@@ -146,7 +154,13 @@ export function RotinasConfig({
           </div>
           <div className="flex flex-col gap-1">
             <label htmlFor="rf-resp" className={label}>Responsável</label>
-            <select id="rf-resp" value={form.responsavelId} onChange={(e) => set("responsavelId", e.target.value)} className={input}>
+            <select
+              id="rf-resp"
+              value={form.responsavelId}
+              disabled={!podeGerenciar}
+              onChange={(e) => set("responsavelId", e.target.value)}
+              className={`${input} disabled:bg-slate-50 disabled:text-slate-600`}
+            >
               <option value="">Selecione</option>
               {pessoas.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -272,7 +286,46 @@ export function RotinasConfig({
                     )}
                     {r.local && <p className="text-xs text-slate-500">{r.local}</p>}
                   </td>
-                  <td className="px-3 py-2">{r.responsavel}</td>
+                  <td className="px-3 py-2">
+                    {transferir?.id === r.id ? (
+                      <div className="flex flex-col gap-1">
+                        <select
+                          aria-label={`Novo responsável por ${r.titulo}`}
+                          value={transferir.para}
+                          onChange={(e) => setTransferir({ id: r.id, para: e.target.value })}
+                          className="rounded-lg border border-slate-300 px-2 py-1 text-xs"
+                        >
+                          <option value="">Transferir para...</option>
+                          {pessoas
+                            .filter((p) => p.id !== r.responsavelId)
+                            .map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.nome}
+                              </option>
+                            ))}
+                        </select>
+                        <div className="flex gap-1">
+                          <button
+                            type="button"
+                            disabled={!transferir.para || isPending}
+                            onClick={() => {
+                              const para = transferir.para;
+                              setTransferir(null);
+                              run(() => transferirRotina(r.id, para), "Rotina transferida.");
+                            }}
+                            className="rounded-lg border border-brand-200 px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50 disabled:opacity-50"
+                          >
+                            Confirmar
+                          </button>
+                          <button type="button" onClick={() => setTransferir(null)} className="px-2 py-1 text-xs text-slate-500">
+                            Cancelar
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      r.responsavel
+                    )}
+                  </td>
                   <td className="px-3 py-2">{descreverFrequencia(r)}</td>
                   <td className="px-3 py-2 tabular-nums">{r.horario ?? "—"}</td>
                   <td className="px-3 py-2">
@@ -296,17 +349,33 @@ export function RotinasConfig({
                         </>
                       ) : (
                         <>
-                          <button type="button" onClick={() => editar(r)} className="rounded-lg px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100">
-                            Editar
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isPending}
-                            onClick={() => run(() => alternarRotina(r.id, !r.ativo), r.ativo ? "Rotina pausada." : "Rotina reativada.")}
-                            className="rounded-lg px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
-                          >
-                            {r.ativo ? "Pausar" : "Reativar"}
-                          </button>
+                          {(podeGerenciar || r.criadaPorMim) && (
+                            <button type="button" onClick={() => editar(r)} className="rounded-lg px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100">
+                              Editar
+                            </button>
+                          )}
+                          {podeGerenciar && (
+                            <button
+                              type="button"
+                              disabled={isPending}
+                              onClick={() => run(() => alternarRotina(r.id, !r.ativo), r.ativo ? "Rotina pausada." : "Rotina reativada.")}
+                              className="rounded-lg px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                            >
+                              {r.ativo ? "Pausar" : "Reativar"}
+                            </button>
+                          )}
+                          {podeGerenciar && pessoas.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmar(null);
+                                setTransferir({ id: r.id, para: "" });
+                              }}
+                              className="rounded-lg px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                            >
+                              Transferir
+                            </button>
+                          )}
                           {podeExcluir && (
                             <button
                               type="button"
